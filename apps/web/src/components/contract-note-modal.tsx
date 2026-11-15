@@ -76,6 +76,9 @@ const GENERAL_TC: [string, string][] = [
 const DEFAULT_DEGUM_LIFTING =
   '10 days from PHO date or from the date of receipt of tank terminal details, whichever is later.';
 
+// Standard degum specification — pre-filled, editable per note.
+const DEFAULT_DEGUM_SPEC = { ffa: '3% max', moisture: '0.5% max', sediment: '0.1% max' };
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function esc(s: string): string {
@@ -292,7 +295,7 @@ function notePage1(d: NoteData, variant: ContractNoteVariant): string {
         opt('Payment Due', d.paymentDue),
       ].join('') : ''}
       ${kv('Other Terms', termsHtml)}
-      ${kv('Brokerage', esc(d.brokerage || '—'))}
+      ${opt('Brokerage', d.brokerage)}
     </table>
     <div class="on-foot">This contract is subject to the Terms &amp; Conditions on page 2, which form part of it.</div>
     <div class="on-end">
@@ -465,9 +468,9 @@ function buildNote(deal: any, variant: ContractNoteVariant): NoteData {
     buyerAddress: partyAddress(d.buyerParty),
     commodity: d.product?.name ?? d.product?.code ?? '',
     specification: '',
-    specFfa: '',
-    specMoisture: '',
-    specSediment: '',
+    specFfa: degum ? DEFAULT_DEGUM_SPEC.ffa : '',
+    specMoisture: degum ? DEFAULT_DEGUM_SPEC.moisture : '',
+    specSediment: degum ? DEFAULT_DEGUM_SPEC.sediment : '',
     port: d.port ?? '',
     payment,
     shipment: d.shipmentMonth ? `${d.shipmentMonth} Shipment` : '',
@@ -501,7 +504,14 @@ export function ContractNoteModal({
   const [data, setData] = useState<NoteData>(initial);
   useEffect(() => setData(initial), [initial]);
   const [page, setPage] = useState(0); // previewed page
-  useEffect(() => setPage(0), [deal]);
+  // Brokerage is optional: the row prints only when ticked (off by default).
+  const [includeBrokerage, setIncludeBrokerage] = useState(false);
+  useEffect(() => {
+    setPage(0);
+    setIncludeBrokerage(false);
+  }, [deal]);
+  // What the preview, print, PDF and email use.
+  const note = useMemo(() => (includeBrokerage ? data : { ...data, brokerage: '' }), [data, includeBrokerage]);
 
   // Email: buyer + seller pre-filled from master data, all editable.
   const canEmail = useAuth((s) => s.can('deal:email'));
@@ -518,7 +528,7 @@ export function ContractNoteModal({
   const send = useMutation({
     mutationFn: async () => {
       const fd = new FormData();
-      if (attachPdf) fd.append('file', await notePdf(data, variant), `Contract-Note-${deal.dealNo}.pdf`);
+      if (attachPdf) fd.append('file', await notePdf(note, variant), `Contract-Note-${deal.dealNo}.pdf`);
       fd.append('attachPdf', String(attachPdf));
       fd.append('to', to.join(','));
       if (cc.length) fd.append('cc', cc.join(','));
@@ -620,9 +630,9 @@ export function ContractNoteModal({
 
             {degum ? section('Specification', (
               <div className="grid grid-cols-1 gap-3">
-                {field('FFA', 'specFfa', 'e.g. 3% max')}
-                {field('Moisture & Impurities', 'specMoisture', 'e.g. 0.5% max')}
-                {field('Sediment', 'specSediment', 'e.g. 0.1% max')}
+                {field('FFA', 'specFfa', `e.g. ${DEFAULT_DEGUM_SPEC.ffa}`)}
+                {field('Moisture & Impurities', 'specMoisture', `e.g. ${DEFAULT_DEGUM_SPEC.moisture}`)}
+                {field('Sediment', 'specSediment', `e.g. ${DEFAULT_DEGUM_SPEC.sediment}`)}
               </div>
             )) : field('Specification', 'specification', 'e.g. FFA below 1%, acceptable with a single rebate 1-2%')}
 
@@ -630,7 +640,25 @@ export function ContractNoteModal({
               {field('Port', 'port', 'e.g. Ex Tank Kandla')}
               {field('Payment', 'payment', 'e.g. Advance Payment')}
               {field('Shipment', 'shipment', 'e.g. August 2026 Shipment')}
-              {field('Brokerage', 'brokerage')}
+            </div>
+
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={includeBrokerage}
+                  onChange={(e) => setIncludeBrokerage(e.target.checked)}
+                />
+                Add brokerage to the note
+              </label>
+              {includeBrokerage && (
+                <Input
+                  value={data.brokerage}
+                  placeholder="e.g. Buyer Rs. 50/- PMT · Seller Rs. 50/- PMT (plus applicable GST)"
+                  onChange={(e) => setData((s) => ({ ...s, brokerage: e.target.value }))}
+                />
+              )}
             </div>
 
             {area('Lifting', 'lifting', 2)}
@@ -728,7 +756,7 @@ export function ContractNoteModal({
               </div>
             </div>
             <div className="min-h-0 flex-1">
-              <NotePreview html={`<style>${noteStyle()}</style>${page === 0 ? notePage1(data, variant) : notePage2(data)}`} />
+              <NotePreview html={`<style>${noteStyle()}</style>${page === 0 ? notePage1(note, variant) : notePage2(note)}`} />
             </div>
           </div>
         </div>
@@ -746,7 +774,7 @@ export function ContractNoteModal({
               {send.isPending ? 'Sending…' : send.isSuccess ? 'Send again' : 'Send'}
             </Button>
           )}
-          <Button onClick={() => printNote(data, variant)}>
+          <Button onClick={() => printNote(note, variant)}>
             <Download className="size-4" /> Download / Print
           </Button>
         </div>
