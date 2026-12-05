@@ -23,6 +23,8 @@ export class NumberingService {
     > = {
       DEAL: { prefix: 'DL', padding: 3, resetYearly: false },
       PARTY: { prefix: 'PTY', padding: 4, resetYearly: false },
+      CHAIN: { prefix: 'CH', padding: 3, resetYearly: false },
+      SETTLEMENT: { prefix: 'SET', padding: 4, resetYearly: false },
     };
     return map[key] ?? { prefix: key, padding: 5, resetYearly: true };
   }

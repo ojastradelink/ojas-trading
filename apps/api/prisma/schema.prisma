@@ -84,6 +84,8 @@ model Company {
   products        Product[]
   deals           Deal[]
   degumDetails    DegumDetail[]
+  tradeChains       TradeChain[]
+  settlementEntries SettlementEntry[]
   numberSequences NumberSequence[]
   settings        Setting[]
   auditLogs       AuditLog[]
@@ -250,6 +252,11 @@ model Party {
   dealsAsBuyer  Deal[]    @relation("DealBuyer")
   dealsAsSeller Deal[]    @relation("DealSeller")
 
+  billingLegsAsSeller BillingLeg[]      @relation("BillingLegSeller")
+  billingLegsAsBuyer  BillingLeg[]      @relation("BillingLegBuyer")
+  settlementsOwed     SettlementEntry[] @relation("SettlementDebtor")
+  settlementsDue      SettlementEntry[] @relation("SettlementCreditor")
+
   @@unique([companyId, name])
   @@index([companyId, deletedAt])
   @@index([companyId, type])
@@ -277,6 +284,7 @@ model Product {
   deletedAt     DateTime?
 
   deals         Deal[]
+  tradeChains TradeChain[]
 
   @@unique([companyId, code])
   @@index([companyId, deletedAt])
@@ -325,6 +333,9 @@ model Deal {
   sourceDealId     String?
   sourceDeal       Deal?   @relation("DealSource", fields: [sourceDealId], references: [id])
   sales            Deal[]  @relation("DealSource")
+
+  chainLink         ChainLink? // the trade chain this contract belongs to, if any
+  settlementEntries SettlementEntry[] // deposits / differences raised on this contract
 
   createdById String?
   updatedById String?
@@ -375,6 +386,218 @@ model DegumDetail {
 
   @@index([companyId])
   @@map("degum_details")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  SETTLEMENT — four things tracked apart, tied together by the original deals:
+//   1. Trade chain     the original contracts in order (X→Y, Y→Z). Never edited.
+//   2. Billing         revisions of who actually bills whom (X→Z). Added, never
+//                      overwritten.
+//   3. Deposits        DEPOSIT entries: paid by the buyer to the seller, later
+//                      applied, refunded or deducted from the goods payment.
+//   4. Obligations     every amount owed (difference, refund, misc) is one
+//                      SettlementEntry; payments / offsets are allocations on it.
+//  Removing a party from the billing never deletes or settles its obligations.
+//   Price difference on a contract = (contract rate − billing rate) × qty,
+//   paid by the buyer to the seller (seller → buyer when negative).
+// ═══════════════════════════════════════════════════════════════════════════
+
+enum ChainStatus {
+  OPEN // original chain, no billing change yet
+  REVISED // billing changed, obligations still open
+  SETTLED // billing changed and every obligation settled / cancelled
+}
+
+enum ChainRevisionReason {
+  DIRECT_BILLING // first seller bills the final buyer directly
+  BILLING_CHANGED
+  CONTRACT_AMENDED
+  CANCELLED
+  OTHER
+}
+
+enum SettlementKind {
+  DEPOSIT // buyer → seller advance under one contract
+  DEPOSIT_REFUND // holder returns a deposit
+  PRICE_DIFFERENCE
+  MISC // any other amount the user enters
+}
+
+enum SettlementStatus {
+  PENDING
+  PARTIAL
+  SETTLED
+  DISPUTED
+  CANCELLED
+}
+
+enum AllocationKind {
+  PAYMENT // cash actually paid by the debtor to the creditor
+  DEPOSIT_APPLIED // a paid deposit (counterEntry) used against this entry
+  OFFSET // set against an opposite entry (counterEntry), confirmed by an approver
+  ADJUSTED_IN_GOODS_PAYMENT // deposit deducted by the buyer from the goods payment
+}
+
+model TradeChain {
+  id        String      @id @default(cuid())
+  companyId String
+  company   Company     @relation(fields: [companyId], references: [id])
+  chainNo   String
+  productId String?
+  product   Product?    @relation(fields: [productId], references: [id])
+  status    ChainStatus @default(OPEN)
+  notes     String?
+
+  links     ChainLink[]
+  revisions ChainRevision[]
+  entries   SettlementEntry[]
+
+  createdById String?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@unique([companyId, chainNo])
+  @@index([companyId, status])
+  @@map("trade_chains")
+}
+
+/**
+ * One original contract in a chain, in order (position 0 = first seller's contract).
+ */
+model ChainLink {
+  id        String     @id @default(cuid())
+  chainId   String
+  chain     TradeChain @relation(fields: [chainId], references: [id])
+  dealId    String     @unique // a deal belongs to at most one chain
+  deal      Deal       @relation(fields: [dealId], references: [id])
+  position  Int
+  createdAt DateTime   @default(now())
+
+  @@unique([chainId, position])
+  @@map("chain_links")
+}
+
+/**
+ * A change to who bills whom. Rows are only ever added.
+ */
+model ChainRevision {
+  id              String              @id @default(cuid())
+  chainId         String
+  chain           TradeChain          @relation(fields: [chainId], references: [id])
+  revisionNo      Int
+  effectiveDate   DateTime
+  reason          ChainRevisionReason
+  reasonNote      String?
+  removedPartyIds String[]            @default([])
+  legs            BillingLeg[]
+  entries         SettlementEntry[]
+  createdById     String?
+  createdAt       DateTime            @default(now())
+
+  @@unique([chainId, revisionNo])
+  @@map("chain_revisions")
+}
+
+model BillingLeg {
+  id            String        @id @default(cuid())
+  revisionId    String
+  revision      ChainRevision @relation(fields: [revisionId], references: [id])
+  position      Int
+  sellerPartyId String
+  sellerParty   Party         @relation("BillingLegSeller", fields: [sellerPartyId], references: [id])
+  buyerPartyId  String
+  buyerParty    Party         @relation("BillingLegBuyer", fields: [buyerPartyId], references: [id])
+  quantity      Decimal       @db.Decimal(18, 3)
+  rate          Decimal       @db.Decimal(18, 4)
+
+  @@map("billing_legs")
+}
+
+/**
+ * One amount owed by a debtor to a creditor. Never deleted — cancelled with a reason.
+ */
+model SettlementEntry {
+  id               String            @id @default(cuid())
+  companyId        String
+  company          Company           @relation(fields: [companyId], references: [id])
+  entryNo          String
+  chainId          String?
+  chain            TradeChain?       @relation(fields: [chainId], references: [id])
+  dealId           String? // the original contract it arises from
+  deal             Deal?             @relation(fields: [dealId], references: [id])
+  revisionId       String? // the billing revision that raised it
+  revision         ChainRevision?    @relation(fields: [revisionId], references: [id])
+  kind             SettlementKind
+  debtorPartyId    String
+  debtorParty      Party             @relation("SettlementDebtor", fields: [debtorPartyId], references: [id])
+  creditorPartyId  String
+  creditorParty    Party             @relation("SettlementCreditor", fields: [creditorPartyId], references: [id])
+  amount           Decimal           @db.Decimal(18, 2)
+  quantity         Decimal?          @db.Decimal(18, 3) // price difference: qty it was calculated on
+  rateDiff         Decimal?          @db.Decimal(18, 4) // price difference: ₹/MT
+  description      String?
+  dueDate          DateTime?
+  // Payment chain: payable once the entry this depends on has been received.
+  dependsOnEntryId String?
+  dependsOn        SettlementEntry?  @relation("EntryDependency", fields: [dependsOnEntryId], references: [id])
+  dependents       SettlementEntry[] @relation("EntryDependency")
+  // A refund points at the deposit it returns.
+  sourceEntryId    String?
+  sourceEntry      SettlementEntry?  @relation("EntrySource", fields: [sourceEntryId], references: [id])
+  derived          SettlementEntry[] @relation("EntrySource")
+
+  status        SettlementStatus @default(PENDING) // kept in step with allocations
+  disputed      Boolean          @default(false)
+  cancelReason  String?
+  cancelledById String?
+  cancelledAt   DateTime?
+  documentRef   String?
+  notes         String?
+
+  allocations        SettlementAllocation[] @relation("AllocationEntry")
+  counterAllocations SettlementAllocation[] @relation("AllocationCounter")
+
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, entryNo])
+  @@index([companyId, status])
+  @@index([companyId, debtorPartyId])
+  @@index([companyId, creditorPartyId])
+  @@index([chainId])
+  @@index([dealId])
+  @@map("settlement_entries")
+}
+
+/**
+ * Something that reduces what is outstanding on an entry. Voided, never deleted.
+ */
+model SettlementAllocation {
+  id             String           @id @default(cuid())
+  entryId        String
+  entry          SettlementEntry  @relation("AllocationEntry", fields: [entryId], references: [id])
+  kind           AllocationKind
+  amount         Decimal          @db.Decimal(18, 2)
+  date           DateTime
+  reference      String?
+  mode           String? // cash / RTGS / cheque ...
+  counterEntryId String?
+  counterEntry   SettlementEntry? @relation("AllocationCounter", fields: [counterEntryId], references: [id])
+  groupId        String? // ties the two halves of an offset together
+  notes          String?
+  createdById    String?
+  createdAt      DateTime         @default(now())
+  voidedAt       DateTime?
+  voidedById     String?
+  voidReason     String?
+
+  @@index([entryId])
+  @@index([counterEntryId])
+  @@map("settlement_allocations")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

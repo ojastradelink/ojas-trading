@@ -11,6 +11,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { DealsModule } from './deals/deals.module';
 import { DegumModule } from './degum/degum.module';
 import { TradingModule } from './trading/trading.module';
+import { SettlementModule } from './settlement/settlement.module';
 import { HealthController } from './health/health.controller';
 import { InboxModule } from './inbox/inbox.module';
 import { MailModule } from './mail/mail.module';
@@ -39,6 +40,7 @@ import { UsersModule } from './users/users.module';
     DealsModule,
     DegumModule,
     TradingModule,
+    SettlementModule,
     DashboardModule,
     SettingsModule,
   ],

@@ -7,6 +7,7 @@ import { FIRM_NAME } from '../mail/firm';
 import { MailService } from '../mail/mail.service';
 import { NumberingService } from '../numbering/numbering.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettlementService } from '../settlement/settlement.service';
 import { StockService } from '../trading/stock.service';
 import { parseWorkbook, requiredHeaders, resolveImportRows, SPEC_DEAL } from './deals-io';
 import { CreateDealDto, DealQueryDto, EmailContractNoteDto, UpdateDealDto } from './dto/deals.dto';
@@ -25,6 +26,7 @@ const dueDateFrom = (tradeDate: Date, days?: number | null) =>
 const INCLUDE = {
   buyerParty: true, sellerParty: true, product: true,
   sourceDeal: { select: { id: true, dealNo: true } }, // the purchase a self-firm sale draws on
+  chainLink: { select: { chain: { select: { id: true, chainNo: true, status: true } } } }, // its trade chain, if any
 } as const;
 // Columns the client may sort by (guards against Prisma 500s / injection).
 const SORTABLE = ['dealNo', 'date', 'quantity', 'rate', 'buyerBrokerage', 'sellerBrokerage', 'brokerageTotal', 'shipmentMonth', 'deposit', 'dueDate', 'liftingDate', 'createdAt'];
@@ -43,6 +45,7 @@ export class DealService {
     private readonly numbering: NumberingService,
     private readonly stock: StockService,
     private readonly mail: MailService,
+    private readonly settlement: SettlementService,
   ) {}
 
   /** Tenant-scoped where clause from the list filters. */
@@ -203,6 +206,10 @@ export class DealService {
       productId: dto.productId ?? before.productId,
     };
     await this.stock.assertPurchaseEdit(before, { buyerPartyId: next.buyerPartyId, productId: next.productId, quantity: qty });
+    // A contract in a trade chain keeps its parties (and, after a billing change, its rate / qty).
+    await this.settlement.assertDealEdit(before, {
+      ...next, rate: dto.rate ?? Number(before.rate), quantity: qty, deposit: dto.deposit,
+    });
     const wantedSource = dto.sourceDealId !== undefined ? dto.sourceDealId : before.sourceDealId;
     const stockChanged =
       next.sellerPartyId !== before.sellerPartyId || next.productId !== before.productId ||
@@ -237,6 +244,7 @@ export class DealService {
       },
     });
     await this.auditWrite(user, 'UPDATE', id, `Updated deal ${before.dealNo}`, ctx, AuditService.diff(before, row));
+    await this.settlement.syncDealDeposit(user, id);
     return this.get(user, id);
   }
 
@@ -291,6 +299,7 @@ export class DealService {
   async remove(user: RequestUser, id: string, ctx: Ctx) {
     const deal = await this.get(user, id);
     await this.stock.assertCanDelete(deal);
+    await this.settlement.assertDealDeletable(deal);
     await this.prisma.deal.update({ where: { id }, data: { deletedAt: new Date(), updatedById: user.id } });
     await this.audit.record({
       companyId: user.companyId,

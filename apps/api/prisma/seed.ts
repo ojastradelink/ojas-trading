@@ -20,11 +20,12 @@ const data: SeedData = JSON.parse(
 
 // ── Permission catalogue ────────────────────────────────────────────────────
 const RESOURCES = [
-  'dashboard', 'party', 'product', 'deal', 'degum', 'audit', 'user', 'settings',
+  'dashboard', 'party', 'product', 'deal', 'degum', 'settlement', 'audit', 'user', 'settings',
 ];
 const ACTIONS = ['read', 'create', 'update', 'delete'];
-// deal:email — send contract notes to the parties; mail:* — the firm's mailbox (Mail section)
-const EXTRA = ['report:export', 'deal:email', 'mail:read', 'mail:send'];
+// deal:email — send contract notes to the parties; mail:* — the firm's mailbox (Mail section);
+// settlement:approve — cancel a settlement entry, confirm an offset, void a payment
+const EXTRA = ['report:export', 'deal:email', 'mail:read', 'mail:send', 'settlement:approve'];
 
 function permissionKeys(): string[] {
   const k = new Set<string>();
@@ -35,20 +36,24 @@ function permissionKeys(): string[] {
 
 // The mailbox goes to exactly the roles that send contract notes, not to every reader.
 const isMail = (k: string) => k.startsWith('mail:');
+// Settlements: traders record entries and payments; finance (and management) also approve
+// cancellations, offsets and voids.
+const isSettlement = (k: string) => k.startsWith('settlement:');
 const ROLE_POLICY: Record<string, (k: string) => boolean> = {
   ADMIN: () => true,
-  MANAGEMENT: (k) => (k.endsWith(':read') && !isMail(k)) || k === 'report:export',
+  MANAGEMENT: (k) => (k.endsWith(':read') && !isMail(k)) || k === 'report:export' || k === 'settlement:approve',
   TRADER: (k) =>
     k.startsWith('dashboard') || k.startsWith('party') || k.startsWith('product') ||
-    k.startsWith('deal:') || k.startsWith('degum:') || isMail(k),
+    k.startsWith('deal:') || k.startsWith('degum:') || isMail(k) ||
+    k === 'settlement:read' || k === 'settlement:create' || k === 'settlement:update',
   // Finance records duty / final payment; Operations tracks vessels — both fill in Degum details.
   FINANCE: (k) =>
     k.startsWith('dashboard') || k === 'report:export' ||
     k === 'party:read' || k === 'product:read' || k === 'deal:read' || k === 'degum:read' || k === 'degum:update' ||
-    k === 'deal:email' || isMail(k),
+    k === 'deal:email' || isMail(k) || isSettlement(k),
   OPERATIONS: (k) =>
     k.startsWith('dashboard') || k === 'deal:read' || k === 'party:read' || k === 'product:read' ||
-    k === 'degum:read' || k === 'degum:update' || k === 'deal:email' || isMail(k),
+    k === 'degum:read' || k === 'degum:update' || k === 'deal:email' || isMail(k) || k === 'settlement:read',
   VIEWER: (k) => k.endsWith(':read') && !isMail(k),
 };
 const ROLES = [
