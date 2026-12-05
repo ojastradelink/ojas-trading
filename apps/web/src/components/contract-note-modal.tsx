@@ -524,6 +524,10 @@ export function ContractNoteModal({
   const [message, setMessage] = useState('');
   // Off for a plain update mail (e.g. vessel / chain arrival) without re-sending the note.
   const [attachPdf, setAttachPdf] = useState(true);
+  // Optional follow-up: reminders queued in this thread until they reply (reviewed before sending).
+  const canRemind = useAuth((s) => s.can('mail:send'));
+  const [remind, setRemind] = useState(false);
+  const [remindDays, setRemindDays] = useState('2');
 
   const send = useMutation({
     mutationFn: async () => {
@@ -538,7 +542,15 @@ export function ContractNoteModal({
       const res = await api.post(`/deals/${deal.id}/contract-note/email`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      return (res.data?.data ?? res.data) as { to: string[]; cc: string[]; attached: boolean };
+      const out = (res.data?.data ?? res.data) as { to: string[]; cc: string[]; attached: boolean; emailLogId?: string };
+      let followUp: { ok: boolean; message?: string } | null = null;
+      if (remind && out.emailLogId) {
+        // The email is already out: a failed follow-up is reported, not thrown.
+        followUp = await api.post('/reminders/follow-up', { emailLogId: out.emailLogId, intervalDays: Number(remindDays) || 2 })
+          .then(() => ({ ok: true }))
+          .catch((e) => ({ ok: false, message: e?.response?.data?.message ?? 'Follow-up reminder could not be set.' }));
+      }
+      return { ...out, followUp };
     },
   });
 
@@ -549,6 +561,8 @@ export function ContractNoteModal({
     setSubject(deal ? `Contract Note ${deal.dealNo}${deal.product?.name ? ` – ${deal.product.name}` : ''}` : '');
     setMessage('');
     setAttachPdf(true);
+    setRemind(false);
+    setRemindDays('2');
     send.reset();
   }, [deal, sellerEmail, buyerEmail]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -729,10 +743,30 @@ export function ContractNoteModal({
                     </span>
                   </span>
                 </label>
+                {canRemind && (
+                  <label className="flex cursor-pointer items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={remind} onChange={(e) => setRemind(e.target.checked)} />
+                    <span>
+                      Remind if no reply after{' '}
+                      <input
+                        type="number" min={1} max={60} value={remindDays}
+                        onChange={(e) => setRemindDays(e.target.value)}
+                        className="w-12 rounded border border-input bg-background px-1 text-center text-sm"
+                      />{' '}days
+                      <span className="block text-xs text-muted-foreground">
+                        A reply-in-thread reminder waits under Reminders for you to review and send.
+                      </span>
+                    </span>
+                  </label>
+                )}
                 {send.isSuccess && (
                   <p className="text-sm text-green-700 dark:text-green-400">
                     Sent {send.data.attached ? 'with' : 'without'} the PDF to {[...send.data.to, ...send.data.cc].join(', ')}.
+                    {send.data.followUp?.ok && ` Follow-up reminder set for ${remindDays} day(s) from now.`}
                   </p>
+                )}
+                {send.data?.followUp && !send.data.followUp.ok && (
+                  <p className="text-sm text-amber-700">{String(send.data.followUp.message)}</p>
                 )}
                 {send.isError && <p className="text-sm text-destructive">{sendError ?? 'Email could not be sent.'}</p>}
               </div>

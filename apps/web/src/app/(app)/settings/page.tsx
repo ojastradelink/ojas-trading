@@ -18,6 +18,7 @@ const TABS = [
   { id: 'numbering', label: 'Document Numbering' },
   { id: 'tax', label: 'Tax' },
   { id: 'templates', label: 'Templates' },
+  { id: 'reminders', label: 'Reminders' },
   { id: 'branding', label: 'Branding' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
@@ -143,7 +144,7 @@ function SectionForm({
   section, title, fields,
 }: {
   section: string; title: string;
-  fields: { k: string; label: string; type?: 'number' | 'text' | 'color' }[];
+  fields: { k: string; label: string; type?: 'number' | 'text' | 'color' | 'boolean'; hint?: string }[];
 }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['settings', section], queryFn: () => apiGet<any>(`/settings/section/${section}`) });
@@ -154,7 +155,7 @@ function SectionForm({
   const save = useMutation({
     mutationFn: () => {
       const value: Record<string, any> = {};
-      for (const f of fields) value[f.k] = f.type === 'number' ? Number(val[f.k] ?? 0) : (val[f.k] ?? '');
+      for (const f of fields) value[f.k] = f.type === 'number' ? Number(val[f.k] ?? 0) : f.type === 'boolean' ? val[f.k] !== false : (val[f.k] ?? '');
       return apiPut(`/settings/section/${section}`, { value });
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['settings', section] }); setSaved(true); setTimeout(() => setSaved(false), 3000); },
@@ -170,7 +171,12 @@ function SectionForm({
         {fields.map((f) => (
           <div key={f.k} className="space-y-1.5">
             <Label>{f.label}</Label>
-            {f.type === 'color' ? (
+            {f.type === 'boolean' ? (
+              <label className="flex h-9 cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4 accent-primary" checked={val[f.k] !== false} onChange={(e) => setVal((s) => ({ ...s, [f.k]: e.target.checked }))} />
+                {val[f.k] !== false ? 'On' : 'Off'}
+              </label>
+            ) : f.type === 'color' ? (
               <div className="flex items-center gap-2">
                 <input type="color" className="h-9 w-12 rounded border border-input" value={val[f.k] ?? '#1e293b'} onChange={(e) => setVal((s) => ({ ...s, [f.k]: e.target.value }))} />
                 <Input value={val[f.k] ?? ''} onChange={(e) => setVal((s) => ({ ...s, [f.k]: e.target.value }))} />
@@ -178,6 +184,7 @@ function SectionForm({
             ) : (
               <Input type={f.type === 'number' ? 'number' : 'text'} value={val[f.k] ?? ''} onChange={(e) => setVal((s) => ({ ...s, [f.k]: e.target.value }))} />
             )}
+            {f.hint && <p className="text-xs text-muted-foreground">{f.hint}</p>}
           </div>
         ))}
       </CardContent>
@@ -218,9 +225,14 @@ function TemplatesTab() {
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">Placeholders like <code>{'{party}'}</code>, <code>{'{dealNo}'}</code>, <code>{'{amount}'}</code>, <code>{'{dueDate}'}</code> are substituted when notifications are sent (email / WhatsApp ready).</p>
-        {tpl('paymentDue', 'Payment Due')}
         {tpl('deliveryDue', 'Delivery Due')}
         {tpl('shipName', 'Ship Name Received')}
+        <p className="pt-2 text-sm font-semibold">Email reminders</p>
+        <p className="text-sm text-muted-foreground">Also <code>{'{quantity}'}</code> and <code>{'{deposit}'}</code>; the follow-up template takes <code>{'{subject}'}</code>. A reminder on a deal with an earlier email replies in that thread and keeps its subject.</p>
+        {tpl('paymentDue', 'Payment Due reminder (deal due date)')}
+        {tpl('liftingDue', 'Lifting Due reminder')}
+        {tpl('degumPaymentDue', 'Degum Final Payment reminder')}
+        {tpl('followUp', 'No-reply follow-up')}
       </CardContent>
     </Card>
   );
@@ -258,6 +270,14 @@ export default function SettingsPage() {
         ]} />
       )}
       {tab === 'templates' && <TemplatesTab />}
+      {tab === 'reminders' && (
+        <SectionForm section="reminders" title="Email Reminders" fields={[
+          { k: 'autoCreate', label: 'Queue deadline reminders automatically', type: 'boolean', hint: 'Payment, lifting and degum payment dates get a reminder queued for review. Nothing is sent without a click.' },
+          { k: 'leadDays', label: 'Days before the deadline', type: 'number', hint: 'When the first reminder falls due (0 = on the day).' },
+          { k: 'intervalDays', label: 'Repeat every (days)', type: 'number' },
+          { k: 'maxCount', label: 'At most (reminders)', type: 'number', hint: 'Reminders stop earlier when the party replies or you mark them cleared.' },
+        ]} />
+      )}
       {tab === 'branding' && (
         <SectionForm section="branding" title="Branding" fields={[
           { k: 'displayName', label: 'Display Name', type: 'text' },

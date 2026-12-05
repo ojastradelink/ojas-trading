@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  BellRing,
   Handshake,
   Inbox,
   LayoutDashboard,
@@ -13,10 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
+import { apiGet } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import type { ReminderStatusInfo } from '@/lib/reminders';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
@@ -25,6 +29,8 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   /** Shown only to users with this permission. */
   perm?: string;
+  /** A live count next to the label. */
+  badge?: 'reminders';
 }
 
 const NAV: { section: string; items: NavItem[] }[] = [
@@ -40,6 +46,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { label: 'Degum', href: '/degum', icon: Ship },
       { label: 'Trading Desk', href: '/trading', icon: TrendingUp },
       { label: 'Mail', href: '/mail', icon: Inbox, perm: 'mail:read' },
+      { label: 'Reminders', href: '/reminders', icon: BellRing, perm: 'mail:read', badge: 'reminders' },
     ],
   },
   {
@@ -71,6 +78,14 @@ function Brand() {
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const can = useAuth((s) => s.can);
+  // Reminders waiting for review, refreshed every minute.
+  const reminders = useQuery({
+    queryKey: ['reminders', 'status'],
+    queryFn: () => apiGet<ReminderStatusInfo>('/reminders/status'),
+    enabled: can('mail:read'),
+    refetchInterval: 60_000,
+  });
+  const due = reminders.data?.due ?? 0;
   return (
     <nav className="flex-1 overflow-y-auto px-3 py-4">
       {NAV.map((group) => (
@@ -101,6 +116,11 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                   >
                     <Icon className="size-4" />
                     {item.label}
+                    {item.badge === 'reminders' && due > 0 && (
+                      <span className="ml-auto rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white" title={`${due} reminder(s) due`}>
+                        {due}
+                      </span>
+                    )}
                   </Link>
                 </li>
               );

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
 import {
   ArrowDownUp,
+  BellRing,
   Download,
   FileDown,
   Filter,
@@ -22,6 +23,7 @@ import { DataTable } from '@/components/data-table';
 import { getPath, LiftingDateCell, renderCell } from '@/components/deal-cell';
 import { liftingBarColumn, LiftingLegend } from '@/components/lifting-due';
 import { PageHeader } from '@/components/page-header';
+import { DealRemindersModal } from '@/components/reminders/deal-reminders-modal';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Input } from '@/components/ui/input';
@@ -99,6 +101,7 @@ export default function DealsPage() {
   // Labels for comboboxes filled in by code (a picked source sets the material, or a prefill).
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [contractRow, setContractRow] = useState<any | null>(null);
+  const [reminderRow, setReminderRow] = useState<{ id: string; dealNo: string } | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
@@ -252,6 +255,10 @@ export default function DealsPage() {
               router.push(chain ? `/settlements/${chain.id}` : `/settlements?newChainFrom=${row.original.id}`);
             }}>
             <Scale className={row.original.chainLink ? 'size-4 text-primary' : 'size-4'} />
+          </Button>
+          <Button variant="ghost" size="icon" title="Email reminders — payment, lifting, degum payment"
+            onClick={(e) => { e.stopPropagation(); setReminderRow({ id: row.original.id, dealNo: row.original.dealNo }); }}>
+            <BellRing className="size-4" />
           </Button>
         </div>
       ),
@@ -530,6 +537,7 @@ export default function DealsPage() {
       </Modal>
 
       <ContractNoteModal open={!!contractRow} onClose={() => setContractRow(null)} deal={contractRow} />
+      <DealRemindersModal dealId={reminderRow?.id ?? null} dealNo={reminderRow?.dealNo} onClose={() => setReminderRow(null)} />
 
       {/* Import result */}
       <Modal

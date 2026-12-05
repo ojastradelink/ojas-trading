@@ -9,12 +9,15 @@ export function Modal({
   title,
   children,
   footer,
+  wide,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** A wider dialog, for tables. */
+  wide?: boolean;
 }) {
   if (!open) return null;
   return (
@@ -24,7 +27,7 @@ export function Modal({
         onClick={onClose}
         aria-hidden
       />
-      <div className="relative z-10 w-full max-w-lg rounded-lg border border-border bg-background shadow-lg">
+      <div className={`relative z-10 w-full ${wide ? 'max-w-4xl' : 'max-w-lg'} rounded-lg border border-border bg-background shadow-lg`}>
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
           <h2 className="text-sm font-semibold">{title}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}>

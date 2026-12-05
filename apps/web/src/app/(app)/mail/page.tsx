@@ -2,13 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft, ChevronLeft, ChevronRight, Handshake, Inbox, Loader2, Mail, Paperclip, PenSquare,
+  ArrowLeft, BellPlus, ChevronLeft, ChevronRight, Handshake, Inbox, Loader2, Mail, Paperclip, PenSquare,
   RefreshCw, Reply, ReplyAll, Search, Send, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { EmailList } from '@/components/email-list';
 import { PageHeader } from '@/components/page-header';
+import { FollowUpModal, type FollowUpSource } from '@/components/reminders/follow-up-modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -162,6 +163,7 @@ export default function MailPage() {
   const [uid, setUid] = useState<number | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState('');
+  const [followUp, setFollowUp] = useState<FollowUpSource | null>(null);
 
   // Search as you type, once typing pauses.
   useEffect(() => {
@@ -401,6 +403,14 @@ export default function MailPage() {
                   <div className="flex gap-2 pt-1">
                     <Button variant="outline" size="sm" onClick={() => startReply('reply')}><Reply className="size-4" /> Reply</Button>
                     <Button variant="outline" size="sm" onClick={() => startReply('replyAll')}><ReplyAll className="size-4" /> Reply all</Button>
+                    <Button variant="outline" size="sm" title="Queue reminders in this thread until they reply" onClick={() => {
+                      const people = (l: Address[]) => [...new Set(l.map((a) => a.address))].filter((a) => a !== me);
+                      setFollowUp({
+                        folder, uid: m.uid, subject: m.subject, date: m.date,
+                        to: folder === 'sent' ? people(m.to) : people(m.replyTo.length ? m.replyTo : m.from),
+                        cc: folder === 'sent' ? people(m.cc) : [],
+                      });
+                    }}><BellPlus className="size-4" /> Remind if no reply</Button>
                   </div>
                 )}
               </div>
@@ -414,6 +424,7 @@ export default function MailPage() {
           )}
         </div>
       </div>
+      <FollowUpModal source={followUp} onClose={() => setFollowUp(null)} onDone={(msg) => { setFollowUp(null); setNotice(msg); }} />
     </>
   );
 }
