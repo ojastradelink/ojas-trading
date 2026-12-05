@@ -9,11 +9,13 @@ import {
   Filter,
   Pencil,
   Plus,
+  Scale,
   Search,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ContractNoteModal } from '@/components/contract-note-modal';
 import { DataTable } from '@/components/data-table';
@@ -81,6 +83,7 @@ function halfOf(brokerage: any): string {
 
 export default function DealsPage() {
   const qc = useQueryClient();
+  const router = useRouter();
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -125,7 +128,7 @@ export default function DealsPage() {
   });
   /** Deals also feed the Degum section and the Trading Desk — refetch those too. */
   function refreshDealViews() {
-    for (const key of ['deals', 'degum', 'trading-desk']) qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ['deals', 'degum', 'trading-desk', 'settlements']) qc.invalidateQueries({ queryKey: [key] });
   }
 
   function setFilter(key: string, value: string, label?: string) {
@@ -240,6 +243,15 @@ export default function DealsPage() {
           </Button>
           <Button variant="ghost" size="icon" title="Contract note" onClick={(e) => { e.stopPropagation(); setContractRow(row.original); }}>
             <FileDown className="size-4" />
+          </Button>
+          <Button variant="ghost" size="icon"
+            title={row.original.chainLink ? `Settlement — chain ${row.original.chainLink.chain.chainNo}` : 'Settlement — start a chain from this deal'}
+            onClick={(e) => {
+              e.stopPropagation();
+              const chain = row.original.chainLink?.chain;
+              router.push(chain ? `/settlements/${chain.id}` : `/settlements?newChainFrom=${row.original.id}`);
+            }}>
+            <Scale className={row.original.chainLink ? 'size-4 text-primary' : 'size-4'} />
           </Button>
         </div>
       ),
@@ -478,6 +490,9 @@ export default function DealsPage() {
         </div>
       )}
 
+      {remove.isError && (
+        <p className="mb-2 text-sm text-destructive">{(remove.error as any)?.response?.data?.message ?? 'Delete failed.'}</p>
+      )}
       <DataTable
         columns={columns}
         data={list.data?.items ?? []}

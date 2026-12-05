@@ -5,6 +5,7 @@ import {
   Inbox,
   LayoutDashboard,
   Package,
+  Scale,
   Settings,
   Ship,
   TrendingUp,
@@ -35,6 +36,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     section: 'Trading',
     items: [
       { label: 'Deals', href: '/deals', icon: Handshake },
+      { label: 'Settlements', href: '/settlements', icon: Scale, perm: 'settlement:read' },
       { label: 'Degum', href: '/degum', icon: Ship },
       { label: 'Trading Desk', href: '/trading', icon: TrendingUp },
       { label: 'Mail', href: '/mail', icon: Inbox, perm: 'mail:read' },
