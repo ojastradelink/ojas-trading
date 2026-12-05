@@ -7,7 +7,7 @@ dist
 **/dist
 *.tsbuildinfo
 
-# Secrets & local env — Railway injects real env vars at runtime.
+# Secrets & local env — the host (Railway / Render) injects real env vars at runtime.
 # (Never bake dev .env — it points at localhost DB/MinIO.)
 .env
 **/.env

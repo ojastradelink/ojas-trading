@@ -14,7 +14,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 WORKDIR /app/apps/web
 # NEXT_PUBLIC_* is inlined into the client bundle at BUILD time, so the API URL
-# must be present here (Railway passes the service variable as a build arg).
+# must be present here (Railway and Render pass service variables as build args).
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_TELEMETRY_DISABLED=1
