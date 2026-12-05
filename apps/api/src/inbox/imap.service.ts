@@ -29,6 +29,17 @@ export interface MessageDetail extends Omit<MessageSummary, 'hasAttachments'> {
   attachments: { index: number; filename: string; contentType: string; size: number }[];
 }
 
+/** Threading headers of one received email, for spotting replies to a reminder. */
+export interface ReceivedHeaders {
+  uid: number;
+  messageId: string | null;
+  inReplyTo: string | null;
+  references: string[];
+  subject: string;
+  from: string[];
+  date: string | null;
+}
+
 // Inline images smaller than this are embedded into the HTML as data: URIs.
 const INLINE_IMAGE_MAX = 1024 * 1024;
 
@@ -171,6 +182,32 @@ export class ImapService {
       const { mail, seen } = await this.parse(client, uid);
       if (!seen) await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true });
       return toDetail(uid, mail);
+    });
+  }
+
+  /**
+   * Headers of every Inbox email received since `since` (newest last), at most
+   * `max` of them. Only envelopes and the References header are fetched.
+   */
+  async receivedSince(since: Date, max = 500): Promise<ReceivedHeaders[]> {
+    return this.withFolder('inbox', async (client) => {
+      const found = await client.search({ since }, { uid: true });
+      const uids = (found || []).sort((a, b) => a - b).slice(-max);
+      if (!uids.length) return [];
+      const rows: FetchMessageObject[] = await client.fetchAll(
+        uids.join(','),
+        { uid: true, envelope: true, internalDate: true, headers: ['references'] },
+        { uid: true },
+      );
+      return rows.map((m) => ({
+        uid: m.uid,
+        messageId: m.envelope?.messageId ?? null,
+        inReplyTo: m.envelope?.inReplyTo ?? null,
+        references: (m.headers?.toString('utf8').match(/<[^<>\s]+>/g) ?? []),
+        subject: m.envelope?.subject ?? '',
+        from: addr(m.envelope?.from).map((a) => a.address),
+        date: isoDate(m.envelope?.date ?? m.internalDate),
+      }));
     });
   }
 

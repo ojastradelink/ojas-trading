@@ -271,7 +271,7 @@ export class DealService {
     const cc = (dto.cc ?? []).filter((e) => !dto.to.includes(e));
     const rows = [...contractNoteRows(deal, product), ...shipmentRows(shipment)];
 
-    await this.mail.send({
+    const { messageId } = await this.mail.send({
       to: dto.to,
       cc,
       replyTo: company?.email,
@@ -281,6 +281,13 @@ export class DealService {
       attachments: attach
         ? [{ filename: `Contract-Note-${deal.dealNo.replace(/[^\w.-]+/g, '-')}.pdf`, content: pdf!, contentType: 'application/pdf' }]
         : undefined,
+    });
+    // Kept so payment / lifting reminders can reply in this thread.
+    const log = await this.prisma.emailLog.create({
+      data: {
+        companyId: user.companyId, kind: 'CONTRACT_NOTE', dealId: id, messageId, subject,
+        to: dto.to, cc, body: dto.message?.trim() || null, sentById: user.id,
+      },
     });
 
     await this.audit.record({
@@ -293,7 +300,7 @@ export class DealService {
       diff: { to: dto.to, cc, subject, attachPdf: attach },
       ...ctx,
     });
-    return { sent: true, to: dto.to, cc, attached: attach };
+    return { sent: true, to: dto.to, cc, attached: attach, emailLogId: log.id };
   }
 
   async remove(user: RequestUser, id: string, ctx: Ctx) {

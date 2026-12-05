@@ -53,10 +53,11 @@ export class MailService {
     return this.transport;
   }
 
-  async send(msg: MailMessage): Promise<void> {
+  /** Sends one email; returns its Message-ID so a later reminder can reply in the same thread. */
+  async send(msg: MailMessage): Promise<{ messageId: string | null }> {
     const transport = this.getTransport();
     try {
-      await transport.sendMail({
+      const info = await transport.sendMail({
         from: this.settings.from,
         to: msg.to,
         cc: msg.cc?.length ? msg.cc : undefined,
@@ -68,6 +69,7 @@ export class MailService {
         inReplyTo: msg.inReplyTo,
         references: msg.references?.length ? msg.references : undefined,
       });
+      return { messageId: info?.messageId ?? null };
     } catch (err: any) {
       this.logger.error(`SMTP send failed: ${err?.message ?? err}`);
       throw new ServiceUnavailableException(`Email could not be sent: ${err?.message ?? 'SMTP error'}`);

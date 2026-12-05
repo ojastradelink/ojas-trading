@@ -31,10 +31,30 @@ export const SETTING_DEFAULTS: Record<string, Record<string, any>> = {
       subject: 'Delivery scheduled — {dealNo}',
       body: 'Dear {party}, delivery for {dealNo} ({material}) is due on {dueDate}.',
     },
+    liftingDue: {
+      subject: 'Lifting due — {dealNo}',
+      body: 'Dear {party}, lifting of {quantity} MT {material} under {dealNo} is due on {dueDate}. Kindly arrange the lifting.',
+    },
+    degumPaymentDue: {
+      subject: 'Final payment due — {dealNo}',
+      body: 'Dear {party}, the final payment of ₹{amount} for {dealNo} ({material}) is due on {dueDate}.',
+    },
+    followUp: {
+      subject: '{subject}',
+      body: 'Dear Sir/Madam, this is a gentle reminder regarding our email below. Kindly confirm at the earliest.',
+    },
   },
+  // Email reminders: deadline reminders are queued for approval, never sent on their own.
+  reminders: { autoCreate: true, leadDays: 1, intervalDays: 2, maxCount: 3 },
   branding: { displayName: 'Ojas Trading', primaryColor: '#1e293b', logoUrl: '' },
   notifications: { email: true, whatsapp: false, sms: false },
 };
+
+/** A saved section over its defaults, so keys added later (new templates) still show up. */
+export function withDefaults(key: string, value: unknown): Record<string, any> {
+  const def = SETTING_DEFAULTS[key] ?? {};
+  return value && typeof value === 'object' && !Array.isArray(value) ? { ...def, ...(value as object) } : (value as any) ?? def;
+}
 
 @Injectable()
 export class SettingsService {
@@ -121,7 +141,7 @@ export class SettingsService {
     const s = await this.prisma.setting.findUnique({
       where: { companyId_key: { companyId: user.companyId, key } },
     });
-    return s?.value ?? SETTING_DEFAULTS[key] ?? {};
+    return withDefaults(key, s?.value);
   }
 
   async getAllSettings(user: RequestUser) {
@@ -129,7 +149,7 @@ export class SettingsService {
     const byKey = new Map(rows.map((r) => [r.key, r.value]));
     const out: Record<string, any> = {};
     for (const key of Object.keys(SETTING_DEFAULTS)) {
-      out[key] = byKey.get(key) ?? SETTING_DEFAULTS[key];
+      out[key] = withDefaults(key, byKey.get(key));
     }
     return out;
   }

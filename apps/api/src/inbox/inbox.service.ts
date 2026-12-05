@@ -24,7 +24,7 @@ const escHtml = (v: unknown) =>
 const who = (a?: MailAddress) => (a ? (a.name ? `${a.name} <${a.address}>` : a.address) : 'unknown sender');
 
 /** Words in a subject that could be a deal number (letters + digits, e.g. DL001). */
-const dealTokens = (subject: string) =>
+export const dealTokens = (subject: string) =>
   subject.split(/[\s,;:()[\]{}<>"'“”‘’–—|]+/)
     .map((t) => t.replace(/^[^\w]+|[^\w]+$/g, '').toUpperCase())
     .filter((t) => /[A-Z]/.test(t) && /\d/.test(t) && t.length <= 30);
@@ -103,7 +103,7 @@ export class InboxService {
     const cc = (dto.cc ?? []).filter((e) => !dto.to.includes(e));
     const message = dto.message?.trim() ?? '';
 
-    await this.mail.send({
+    const { messageId } = await this.mail.send({
       to: dto.to,
       cc,
       subject,
@@ -112,6 +112,14 @@ export class InboxService {
       attachments: files.map((f) => ({ filename: f.originalname, content: f.buffer, contentType: f.mimetype })),
       inReplyTo: thread?.inReplyTo,
       references: thread?.references,
+    });
+    const deal = (await this.dealsBySubject(user, [subject]))(subject);
+    const log = await this.prisma.emailLog.create({
+      data: {
+        companyId: user.companyId, kind: thread ? 'REPLY' : 'COMPOSE', dealId: deal?.id ?? null,
+        messageId, inReplyTo: thread?.inReplyTo ?? null, subject, to: dto.to, cc,
+        body: message || null, sentById: user.id,
+      },
     });
 
     await this.audit.record({
@@ -123,7 +131,7 @@ export class InboxService {
       diff: { to: dto.to, cc, subject, attachments: files.map((f) => f.originalname) },
       ...ctx,
     });
-    return { sent: true, to: dto.to, cc, subject };
+    return { sent: true, to: dto.to, cc, subject, emailLogId: log.id };
   }
 
   /** Links an email to the live deal whose number appears in its subject. */
@@ -147,7 +155,7 @@ function quoteHeader(o: MessageDetail) {
 
 const quotedText = (o: MessageDetail) => o.text.trim() || (o.html ? htmlToText(o.html) : '');
 
-function mailHtml(message: string, original?: MessageDetail): string {
+export function mailHtml(message: string, original?: MessageDetail): string {
   const quote = original
     ? `<br><div style="color:#555">${escHtml(quoteHeader(original))}</div>
 <blockquote style="margin:4px 0 0 4px;border-left:2px solid #ccc;padding-left:10px;color:#555;white-space:pre-line">${escHtml(quotedText(original))}</blockquote>`
@@ -159,7 +167,7 @@ ${quote}
 </div>`;
 }
 
-function mailText(message: string, original?: MessageDetail): string {
+export function mailText(message: string, original?: MessageDetail): string {
   const parts = [message, `Regards,\n${FIRM_NAME}`].filter(Boolean);
   if (original) {
     parts.push(`${quoteHeader(original)}\n${quotedText(original).split('\n').map((l) => `> ${l}`).join('\n')}`);

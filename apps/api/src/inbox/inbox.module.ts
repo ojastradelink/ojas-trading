@@ -7,5 +7,6 @@ import { InboxService } from './inbox.service';
 @Module({
   controllers: [InboxController],
   providers: [ImapService, InboxService],
+  exports: [ImapService], // reminders read threads and spot replies
 })
 export class InboxModule {}

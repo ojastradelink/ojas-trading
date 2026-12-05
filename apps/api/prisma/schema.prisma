@@ -86,6 +86,8 @@ model Company {
   degumDetails    DegumDetail[]
   tradeChains       TradeChain[]
   settlementEntries SettlementEntry[]
+  emailLogs         EmailLog[]
+  mailReminders     MailReminder[]
   numberSequences NumberSequence[]
   settings        Setting[]
   auditLogs       AuditLog[]
@@ -336,6 +338,8 @@ model Deal {
 
   chainLink         ChainLink? // the trade chain this contract belongs to, if any
   settlementEntries SettlementEntry[] // deposits / differences raised on this contract
+  emailLogs         EmailLog[] // emails the app sent about this contract
+  mailReminders     MailReminder[]
 
   createdById String?
   updatedById String?
@@ -651,4 +655,119 @@ model Setting {
 
   @@unique([companyId, key])
   @@map("settings")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Email reminders
+//  EmailLog       every email the app sends (contract notes, replies, new
+//                 mail, reminders) with its Message-ID, so a later reminder
+//                 can reply in the same thread.
+//  MailReminder   a follow-up on a sent email, or a deadline on a deal
+//                 (payment, lifting, degum final payment). Reminders are never
+//                 sent on their own: once due they wait in "Reminders due"
+//                 until a user reviews and sends them. They repeat every
+//                 intervalDays up to maxCount, and stop when the party replies
+//                 in the thread or the deadline is marked cleared.
+// ═══════════════════════════════════════════════════════════════════════════
+
+enum EmailKind {
+  CONTRACT_NOTE
+  REPLY
+  COMPOSE
+  REMINDER
+}
+
+enum ReminderKind {
+  FOLLOW_UP // no reply yet to a sent email
+  DEAL_PAYMENT // deal payment / deposit due date
+  LIFTING // lifting due date
+  DEGUM_PAYMENT // degum final payment due date
+}
+
+enum ReminderStatus {
+  ACTIVE
+  STOPPED // replied, cleared, deal removed or stopped by hand
+  COMPLETED // sent the maximum number of times
+}
+
+enum ReminderStopReason {
+  REPLIED
+  CLEARED
+  MANUAL
+  DEAL_REMOVED
+  MAX_REACHED
+}
+
+model EmailLog {
+  id         String    @id @default(cuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id])
+  kind       EmailKind
+  dealId     String?
+  deal       Deal?     @relation(fields: [dealId], references: [id])
+  reminderId String?
+  reminder   MailReminder? @relation(fields: [reminderId], references: [id])
+  messageId  String? // the Message-ID header, <…@…>
+  inReplyTo  String?
+  subject    String
+  to         String[]
+  cc         String[]  @default([])
+  body       String? // the typed message, without signature or quote
+  sentById   String?
+  sentAt     DateTime  @default(now())
+
+  @@index([companyId, sentAt])
+  @@index([companyId, dealId])
+  @@index([reminderId])
+  @@map("email_logs")
+}
+
+model MailReminder {
+  id           String             @id @default(cuid())
+  companyId    String
+  company      Company            @relation(fields: [companyId], references: [id])
+  kind         ReminderKind
+  dealId       String?
+  deal         Deal?              @relation(fields: [dealId], references: [id])
+  status       ReminderStatus     @default(ACTIVE)
+  stopReason   ReminderStopReason?
+  stopNote     String?
+  stoppedAt    DateTime?
+  stoppedById  String?
+  auto         Boolean            @default(false) // created by the deadline sweep, not by a user
+
+  // Recipients and the default text; both can be edited when a reminder is sent.
+  to           String[]
+  cc           String[]           @default([])
+  subject      String // the thread's subject, without "Re:"
+  message      String
+
+  // The thread: the email being followed up, then each reminder sent on it.
+  threadMessageId  String? // replied to by the next reminder (In-Reply-To)
+  threadReferences String[]       @default([]) // every Message-ID in the thread
+  threadStartedAt  DateTime? // replies are looked for after this
+  sourceFolder     String? // where the followed-up email was picked from (Mail → Sent)
+  sourceUid        Int?
+
+  deadline     DateTime? // the deal's due date, for deadline kinds
+  intervalDays Int                @default(2)
+  maxCount     Int                @default(3)
+  sentCount    Int                @default(0)
+  nextDueAt    DateTime
+  lastSentAt   DateTime?
+  lastCheckedAt DateTime? // last time the inbox was checked for a reply
+  repliedAt    DateTime?
+  replyFrom    String?
+  replySubject String?
+
+  createdById  String?
+  updatedById  String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  emails       EmailLog[]
+
+  @@index([companyId, status, nextDueAt])
+  @@index([companyId, dealId])
+  @@map("mail_reminders")
 }
